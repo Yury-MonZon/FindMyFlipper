@@ -34,7 +34,7 @@ formatted_total_time = format_time(time_diff_total)
 formatted_avg_time = format_time(average_time_diff)
 
 start_timestamp = df.iloc[0]['datetime'].strftime('%Y-%m-%d %H:%M:%S')
-simple_start_timestamp = df.iloc[0]['datetime'].strftime('%m-%d-%y')
+run_date = datetime.now().strftime('%m-%d-%y')
 end_timestamp = df.iloc[-1]['datetime'].strftime('%Y-%m-%d %H:%M:%S')
 
 ping_count = df.shape[0]
@@ -103,7 +103,7 @@ if not df.empty:
      '''
     m.get_root().html.add_child(folium.Element(title_and_info_html))
     
-    filename = f'LocationMap_{simple_start_timestamp}.html'
+    filename = f'LocationMap_{run_date}.html'
     m.save(filename)
     print(f"map info generated! Open '{filename}' in a web browser to view.")
 
