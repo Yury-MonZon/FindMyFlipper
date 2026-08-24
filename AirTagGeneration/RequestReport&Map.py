@@ -81,9 +81,12 @@ if __name__ == "__main__":
         ordered = []
         found = set()
         sq3.execute('''CREATE TABLE IF NOT EXISTS reports (
-        id_short TEXT, timestamp INTEGER, datePublished INTEGER, payload TEXT, 
-        id TEXT, statusCode INTEGER, lat TEXT, lon TEXT, conf INTEGER
+        id_short TEXT, timestamp INTEGER, datePublished INTEGER, payload TEXT,
+        id TEXT, statusCode INTEGER, lat TEXT, lon TEXT, conf INTEGER, status INTEGER
 , PRIMARY KEY(id_short,timestamp));''')
+        existing_columns = [row[1] for row in sq3.execute('PRAGMA table_info(reports)').fetchall()]
+        if 'status' not in existing_columns:
+            sq3.execute('ALTER TABLE reports ADD COLUMN status INTEGER DEFAULT 0')
 
         for report in res:
             priv = int.from_bytes(base64.b64decode(privkeys[report['id']]), byteorder='big')
@@ -102,20 +105,36 @@ if __name__ == "__main__":
                 ordered.append(tag)
 
                 # SQL Injection Mitigation
-                query = "INSERT OR REPLACE INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                query = "INSERT OR REPLACE INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 parameters = (names[report['id']], timestamp, report.get('datePublished', 0), report['payload'], report['id'],
-                              report.get('statusCode', 0), str(tag['lat']), str(tag['lon']), tag['conf'])
+                              report.get('statusCode', 0), str(tag['lat']), str(tag['lon']), tag['conf'], tag['status'])
                 sq3.execute(query, parameters)
 
-        print(f'{len(ordered)} reports used.')
+        print(f'{len(ordered)} new reports fetched.')
         ordered.sort(key=lambda item: item.get('timestamp'))
-        for rep in ordered: 
+        for rep in ordered:
             print(rep)
         print(f'found:   {list(found)}')
+
+        # Rebuild the full point set for the map from everything stored locally
+        # within the time window, not just this fetch's results -- reports.db
+        # accumulates across runs, so this shows the tag's full recent history.
+        ordered = [
+            {
+                'lat': float(lat), 'lon': float(lon), 'conf': conf, 'status': status or 0,
+                'timestamp': timestamp,
+                'isodatetime': datetime.datetime.fromtimestamp(timestamp).isoformat(),
+                'key': id_short,
+                'goog': f'https://maps.google.com/maps?q={lat},{lon}',
+            }
+            for id_short, timestamp, lat, lon, conf, status in sq3.execute(
+                'SELECT id_short, timestamp, lat, lon, conf, status FROM reports WHERE timestamp >= ? ORDER BY timestamp',
+                (startdate,))
+        ]
+        print(f'{len(ordered)} total reports in the last {args.hours}h used for the map.')
         print(f'missing: {[key for key in names.values() if key not in found]}')
 
-        res = json.loads(r.content.decode())['results']
-        if r.status_code == 200 and len(res) == 0:
+        if r.status_code == 200 and len(ordered) == 0:
             print()
             print("No reports have been uploaded yet. Bring your Flipper to a more populated area and try again.")
             print("For best results, lower the interval to 1 second and increase power to 6 dBm.")
