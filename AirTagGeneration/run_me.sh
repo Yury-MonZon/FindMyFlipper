@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # One-shot runner: makes sure the anisette Docker server is up, fetches
 # reports and rebuilds the map, then serves it over local HTTP.
-# Ctrl+C tears down everything this script started (map server, and the
-# anisette container too, but only if this script is the one that started it).
+# The anisette container is only needed for the fetch, so it's stopped right
+# after that step regardless of who started it -- it's cheap to start again
+# next run. Ctrl+C tears down the map server.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
 CONTAINER_NAME="anisette-v3"
-started_docker=0
 server_pid=""
 tmp_out=""
 cleaned_up=0
@@ -21,10 +21,6 @@ cleanup() {
     if [[ -n "$server_pid" ]]; then
         kill "$server_pid" 2>/dev/null
         wait "$server_pid" 2>/dev/null
-    fi
-    if [[ "$started_docker" -eq 1 ]]; then
-        echo "Stopping $CONTAINER_NAME (this script started it)..."
-        docker stop "$CONTAINER_NAME" >/dev/null 2>&1
     fi
     [[ -n "$tmp_out" ]] && rm -f "$tmp_out"
 }
@@ -41,7 +37,6 @@ else
         echo "Creating $CONTAINER_NAME container..."
         docker run -d --restart always --name "$CONTAINER_NAME" -p 6969:6969 dadoum/anisette-v3-server:latest >/dev/null
     fi
-    started_docker=1
 
     echo -n "Waiting for anisette server on :6969"
     ready=0
@@ -97,7 +92,11 @@ done
 rm -f "$tmp_out"
 tmp_out=""
 
-# 3. Serve the map and print its URL; blocks until Ctrl+C.
+# 3. The anisette server isn't needed to serve a static map -- stop it now.
+echo "Stopping $CONTAINER_NAME (not needed while serving the map)..."
+docker stop "$CONTAINER_NAME" >/dev/null 2>&1
+
+# 4. Serve the map and print its URL; blocks until Ctrl+C.
 "$DIR/serve_map.sh" &
 server_pid=$!
 wait "$server_pid"
