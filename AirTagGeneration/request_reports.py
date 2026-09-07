@@ -39,7 +39,9 @@ if __name__ == "__main__":
     try:
 
         parser = argparse.ArgumentParser()
-        parser.add_argument('-H', '--hours', help='only show reports not older than these hours', type=int, default=24)
+        window_group = parser.add_mutually_exclusive_group()
+        window_group.add_argument('-H', '--hours', help='only show reports not older than these hours', type=int, default=24)
+        window_group.add_argument('-D', '--days', help='only show reports not older than these days (overrides --hours)', type=int)
         parser.add_argument('-p', '--prefix', help='only use keyfiles starting with this prefix', default='')
         parser.add_argument('-r', '--regen', help='regenerate search-party-token', action='store_true')
         parser.add_argument('-t', '--trusteddevice', help='(kept for compatibility) use trusted-device 2FA',
@@ -47,6 +49,8 @@ if __name__ == "__main__":
         parser.add_argument('--sms', help='force SMS 2FA (default is trusted device)',
                             action='store_true')
         args = parser.parse_args()
+        if args.days is not None:
+            args.hours = args.days * 24
 
         sq3db = sqlite3.connect(os.path.dirname(os.path.realpath(__file__)) + '/keys/reports.db')
         sq3 = sq3db.cursor()

@@ -38,11 +38,16 @@ def getAuth(regenerate=False, second_factor='sms'):
 if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser()
-        parser.add_argument('-H', '--hours', help='only show reports not older than these hours', type=int, default=24)
+        window_group = parser.add_mutually_exclusive_group()
+        window_group.add_argument('-H', '--hours', help='only show reports on the map from these last N hours (default: 24)', type=int, default=24)
+        window_group.add_argument('-D', '--days', help='only show reports on the map from these last N days (overrides --hours)', type=int)
+        window_group.add_argument('-ALL', '--all', help='show every locally stored report on the map, not just a recent window', action='store_true')
         parser.add_argument('-p', '--prefix', help='only use keyfiles starting with this prefix', default='')
         parser.add_argument('-r', '--regen', help='regenerate search-party-token', action='store_true')
         parser.add_argument('-t', '--trusteddevice', help='use trusted device for 2FA instead of SMS', action='store_true')
         args = parser.parse_args()
+        if args.days is not None:
+            args.hours = args.days * 24
 
         sq3db = sqlite3.connect(os.path.dirname(os.path.realpath(__file__)) + '/keys/reports.db')
         sq3 = sq3db.cursor()
@@ -66,8 +71,14 @@ if __name__ == "__main__":
                     print(f"Couldn't find key pair in {keyfile}")
 
         unixEpoch = int(datetime.datetime.now().timestamp())
-        startdate = unixEpoch - (60 * 60 * args.hours)
-        data = {"search": [{"startDate": startdate * 1000, "endDate": unixEpoch * 1000, "ids": list(names.keys())}]}
+        # Always ask Apple for everything it still has -- its own retention window
+        # caps this anyway, and fetching less just means reports age out of Apple's
+        # servers before we ever pull them down (see the run_me.sh comment on this).
+        fetch_startdate = 0
+        # What actually gets drawn on the map: a recent window by default, or
+        # everything stored locally so far when -ALL is passed.
+        display_startdate = 0 if args.all else unixEpoch - (60 * 60 * args.hours)
+        data = {"search": [{"startDate": fetch_startdate * 1000, "endDate": unixEpoch * 1000, "ids": list(names.keys())}]}
 
         r = requests.post("https://gateway.icloud.com/acsnservice/fetch",
                           auth=getAuth(regenerate=args.regen,
@@ -93,7 +104,7 @@ if __name__ == "__main__":
             data = base64.b64decode(report['payload'])
             timestamp = int.from_bytes(data[0:4], 'big') + 978307200
 
-            if timestamp >= startdate:
+            if timestamp >= fetch_startdate:
                 decryptor = Decryptor(data, priv)
                 decrypted = decryptor.Decrypt()
                 tag = decode_tag(decrypted)
@@ -117,7 +128,7 @@ if __name__ == "__main__":
         print(f'found:   {list(found)}')
 
         # Rebuild the full point set for the map from everything stored locally
-        # within the time window, not just this fetch's results -- reports.db
+        # within the display window, not just this fetch's results -- reports.db
         # accumulates across runs, so this shows the tag's full recent history.
         ordered = [
             {
@@ -129,9 +140,10 @@ if __name__ == "__main__":
             }
             for id_short, timestamp, lat, lon, conf, status in sq3.execute(
                 'SELECT id_short, timestamp, lat, lon, conf, status FROM reports WHERE timestamp >= ? ORDER BY timestamp',
-                (startdate,))
+                (display_startdate,))
         ]
-        print(f'{len(ordered)} total reports in the last {args.hours}h used for the map.')
+        window_desc = 'all available' if args.all else f'the last {args.hours}h'
+        print(f'{len(ordered)} total reports in {window_desc} used for the map.')
         print(f'missing: {[key for key in names.values() if key not in found]}')
 
         if r.status_code == 200 and len(ordered) == 0:
