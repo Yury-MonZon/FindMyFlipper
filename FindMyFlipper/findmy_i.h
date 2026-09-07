@@ -39,6 +39,8 @@ struct FindMy {
     uint8_t packet_buf[EXTRA_BEACON_MAX_DATA_SIZE];
 
     FindMyState state;
+
+    FuriTimer* battery_timer;
 };
 
 typedef enum {
@@ -54,3 +56,4 @@ void findmy_toggle_show_mac(FindMy* app, bool show_mac);
 void findmy_set_tag_type(FindMy* app, FindMyType type);
 void findmy_toggle_beacon(FindMy* app);
 void findmy_state_save_and_apply(FindMy* app, FindMyState* state);
+void findmy_refresh_battery(FindMy* app);

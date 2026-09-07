@@ -54,6 +54,9 @@ bool findmy_scene_main_on_event(void *context, SceneManagerEvent event)
                 furi_check(furi_hal_bt_extra_beacon_stop());
             }
             break;
+        case FindMyMainEventRefreshBattery:
+            findmy_refresh_battery(app);
+            break;
         default:
             consumed = false;
             break;

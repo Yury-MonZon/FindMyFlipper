@@ -13,6 +13,11 @@ static bool findmy_back_event_callback(void* context) {
     return scene_manager_handle_back_event(app->scene_manager);
 }
 
+static void findmy_battery_timer_callback(void* context) {
+    FindMy* app = context;
+    view_dispatcher_send_custom_event(app->view_dispatcher, FindMyMainEventRefreshBattery);
+}
+
 static FindMy* findmy_app_alloc() {
     FindMy* app = malloc(sizeof(FindMy));
 
@@ -58,11 +63,21 @@ static FindMy* findmy_app_alloc() {
     findmy_main_update_mac(app->findmy_main, app->state.mac);
     findmy_main_update_type(app->findmy_main, app->state.tag_type);
 
+    // Recheck the real battery level periodically so a broadcast left running
+    // for days doesn't keep reporting whatever level was true when a setting
+    // was last touched -- see findmy_refresh_battery.
+    app->battery_timer =
+        furi_timer_alloc(findmy_battery_timer_callback, FuriTimerTypePeriodic, app);
+    furi_timer_start(app->battery_timer, furi_ms_to_ticks(15 * 60 * 1000));
+
     return app;
 }
 
 static void findmy_app_free(FindMy* app) {
     furi_assert(app);
+
+    furi_timer_stop(app->battery_timer);
+    furi_timer_free(app->battery_timer);
 
     view_dispatcher_remove_view(app->view_dispatcher, FindMyViewPopup);
     popup_free(app->popup);
@@ -134,33 +149,43 @@ void findmy_set_tag_type(FindMy* app, FindMyType type) {
 }
 
 void findmy_state_save_and_apply(FindMy* app, FindMyState* state) {
-    uint32_t battery_capacity = furi_hal_power_get_battery_full_capacity();
-    uint32_t battery_remaining = furi_hal_power_get_battery_remaining_capacity();
-    uint16_t battery_percent = (battery_remaining * 100) / battery_capacity;
-    uint8_t battery_level;
-
-    if(battery_percent > 80) {
-        battery_level = BATTERY_FULL;
-    } else if(battery_percent > 50) {
-        battery_level = BATTERY_MEDIUM;
-    } else if(battery_percent > 20) {
-        battery_level = BATTERY_LOW;
-    } else {
-        battery_level = BATTERY_CRITICAL;
-    }
-    app->state.battery_level = battery_level;
+    app->state.battery_level = findmy_read_battery_level();
+    // Must run before set_data below -- this is what actually writes the
+    // fresh battery byte into state->data; doing it after would broadcast
+    // the previous cycle's stale battery byte instead.
+    findmy_state_sync_config(state);
 
     if(furi_hal_bt_extra_beacon_is_active()) {
         furi_check(furi_hal_bt_extra_beacon_stop());
     }
     furi_check(
         furi_hal_bt_extra_beacon_set_data(state->data, findmy_state_data_size(state->tag_type)));
-    findmy_state_sync_config(state);
     findmy_state_save(state);
     furi_check(furi_hal_bt_extra_beacon_set_config(&state->config));
     if(state->beacon_active) {
         furi_check(furi_hal_bt_extra_beacon_start());
     }
+}
+
+void findmy_refresh_battery(FindMy* app) {
+    uint8_t battery_level = findmy_read_battery_level();
+    if(battery_level == app->state.battery_level) {
+        // Unchanged -- skip the beacon stop/restart blip for nothing.
+        return;
+    }
+    app->state.battery_level = battery_level;
+    findmy_update_payload_battery(app->state.data, app->state.battery_level, app->state.tag_type);
+
+    bool was_active = furi_hal_bt_extra_beacon_is_active();
+    if(was_active) {
+        furi_check(furi_hal_bt_extra_beacon_stop());
+    }
+    furi_check(furi_hal_bt_extra_beacon_set_data(
+        app->state.data, findmy_state_data_size(app->state.tag_type)));
+    if(was_active) {
+        furi_check(furi_hal_bt_extra_beacon_start());
+    }
+    findmy_state_save(&app->state);
 }
 
 void furi_hal_bt_reverse_mac_addr(uint8_t mac_addr[GAP_MAC_ADDR_SIZE]) {

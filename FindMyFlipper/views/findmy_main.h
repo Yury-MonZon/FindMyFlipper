@@ -11,6 +11,7 @@ typedef enum {
     FindMyMainEventIntervalUp,
     FindMyMainEventIntervalDown,
     FindMyMainEventQuit,
+    FindMyMainEventRefreshBattery,
 } FindMyMainEvent;
 
 typedef struct FindMyMain FindMyMain;

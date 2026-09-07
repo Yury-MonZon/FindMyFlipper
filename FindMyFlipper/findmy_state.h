@@ -45,3 +45,5 @@ void findmy_state_save(FindMyState* state);
 void findmy_update_payload_battery(uint8_t* data, uint8_t battery_level, FindMyType type);
 
 uint8_t findmy_state_data_size(FindMyType type);
+
+uint8_t findmy_read_battery_level(void);

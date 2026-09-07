@@ -3,7 +3,23 @@
 #include <string.h>
 #include <stddef.h>
 #include <furi_hal_bt.h>
+#include <furi_hal_power.h>
 #include <flipper_format/flipper_format.h>
+
+uint8_t findmy_read_battery_level(void) {
+    uint32_t battery_capacity = furi_hal_power_get_battery_full_capacity();
+    uint32_t battery_remaining = furi_hal_power_get_battery_remaining_capacity();
+    uint16_t battery_percent = (battery_remaining * 100) / battery_capacity;
+
+    if(battery_percent > 80) {
+        return BATTERY_FULL;
+    } else if(battery_percent > 50) {
+        return BATTERY_MEDIUM;
+    } else if(battery_percent > 20) {
+        return BATTERY_LOW;
+    }
+    return BATTERY_CRITICAL;
+}
 
 bool findmy_state_load(FindMyState* out_state) {
     FindMyState state;
